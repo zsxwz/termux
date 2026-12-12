@@ -23,11 +23,11 @@ pkg install curl python tar coreutils ca-certificates
 
 ```sh
 cd "$HOME"
-curl -fL https://raw.githubusercontent.com/zsxwz/termux/main/install-codex.sh -o install-codex.sh
+curl -fL https://raw.githubusercontent.com/zsxwz/termux/main/codex/install-codex.sh -o install-codex.sh
 sh install-codex.sh
 ```
 
-如果已经克隆此仓库，在仓库目录执行 `sh install-codex.sh` 即可。
+如果已经克隆此仓库，先在仓库根目录执行 `cd codex`，再运行 `sh install-codex.sh`。下方的版本管理命令也在脚本所在目录执行。
 
 安装完成后检查版本并启动：
 
