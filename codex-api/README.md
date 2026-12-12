@@ -1,6 +1,6 @@
 # Codex API 配置切换
 
-本目录提供 `install-codex-api.sh` 安装器、`codex-api.sh` 切换脚本、`profiles.conf` 模板和脱敏的 `models.reasoning-high.json`，用于在原生 Termux 中切换 Codex CLI 使用的自定义 API。
+本目录提供 `install-codex-api.sh` 安装器、`codex-api.sh` 切换脚本和 `profiles.conf` 模板，用于在原生 Termux 中切换 Codex CLI 使用的自定义 API。
 
 仓库里的 `profiles.conf` 是脱敏模板，不包含原配置中的 URL、API 密钥或模型目录地址。使用前请在本机复制一份私有配置并填写自己的服务信息，避免把密钥写回 Git 工作区。
 
@@ -18,7 +18,7 @@ pkg install python
 
 ## 安装文件
 
-推荐使用安装器。它会安装 `codex-api.sh`，复制公开模型目录，并在 Git 工作区外创建私有配置；已有模型目录和 API 配置会保留，不会覆盖：
+推荐使用安装器。它会安装 `codex-api.sh`，并在 Git 工作区外创建私有配置；已有 API 配置会保留，不会覆盖：
 
 ```sh
 cd "$HOME/termux/codex-api"
@@ -26,26 +26,19 @@ bash install-codex-api.sh --check
 bash install-codex-api.sh
 ```
 
-安装器将文件放到 `$PREFIX/bin/codex-api.sh`、`$HOME/.codex/models.reasoning-high.json` 和 `$HOME/.config/codex-api/profiles.conf`。安装完成后仍然使用 `codex-api.sh`，不是安装器名称。可用 `bash install-codex-api.sh --help` 查看参数。
+安装器将脚本放到 `$PREFIX/bin/codex-api.sh`，配置放到 `$HOME/.config/codex-api/profiles.conf`。安装完成后仍然使用 `codex-api.sh`，不是安装器名称。可用 `bash install-codex-api.sh --help` 查看参数。
 
-如果只下载了安装器，必须同时保留同目录下的 `codex-api.sh`、`profiles.conf` 和 `models.reasoning-high.json`。
+如果只下载了安装器，必须同时保留同目录下的 `codex-api.sh` 和 `profiles.conf`。
 
 也可以手动安装文件：
 
-从仓库目录执行以下命令，将模型目录放到默认 Codex 配置目录，并创建私有的配置文件：
+从仓库目录执行以下命令，安装脚本并创建私有配置文件：
 
 ```sh
 cd "$HOME/termux/codex-api"
 mkdir -p "$HOME/.codex" "$HOME/.config/codex-api"
-cp -p models.reasoning-high.json "$HOME/.codex/models.reasoning-high.json"
 cp -p profiles.conf "$HOME/.config/codex-api/profiles.conf"
 chmod 600 "$HOME/.config/codex-api/profiles.conf"
-```
-
-请确认模型目录已存在：
-
-```sh
-test -r "$HOME/.codex/models.reasoning-high.json" || printf '%s\n' '缺少 ~/.codex/models.reasoning-high.json，请保留本机 Codex 的模型目录。'
 ```
 
 如果仓库路径不同，请把上面命令中的目录替换为实际路径。安装器完成后，配置切换脚本可以直接运行：
@@ -89,7 +82,6 @@ key = "在本机填写真实密钥"
 model_provider = "custom"
 model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
-model_catalog_json = "/data/data/com.termux/files/home/.codex/models.reasoning-high.json"
 
 [model_providers.custom]
 name = "custom"
@@ -121,12 +113,6 @@ codex-api.sh toggle
 ```
 
 切换后重新打开 Codex CLI 生效。运行 `list` 或 `status` 时脚本不会打印完整密钥，只显示脱敏后的信息。
-
-## 模型目录
-
-仓库提供的 `models.reasoning-high.json` 是可公开分发的最小模型目录，当前包含 `gpt-6.1-sol` 及 `high` 推理级别，不含运行时指令、账号信息或 API 密钥。复制到 `$HOME/.codex/models.reasoning-high.json` 后，Codex 的 `/model` 才能识别该模型。
-
-如需增加其他模型，请只添加你确认公开且由 API 服务实际支持的模型元数据；不要从本机私有运行时文件直接复制内容。
 
 ## 安全与恢复
 

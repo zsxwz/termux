@@ -150,7 +150,6 @@ config_file = (codex_dir / 'config.toml').resolve()
 DEFAULT_CONFIG = '''model_provider = "custom"
 model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
-model_catalog_json = "/data/data/com.termux/files/home/.codex/models.reasoning-high.json"
 
 [model_providers.custom]
 name = "custom"
