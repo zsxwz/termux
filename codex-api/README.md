@@ -1,6 +1,6 @@
 # Codex API 配置切换
 
-本目录提供 `codex-api.sh`、`profiles.conf` 模板和脱敏的 `models.reasoning-high.json`，用于在原生 Termux 中切换 Codex CLI 使用的自定义 API。
+本目录提供 `install-codex-api.sh` 安装器、`codex-api.sh` 切换脚本、`profiles.conf` 模板和脱敏的 `models.reasoning-high.json`，用于在原生 Termux 中切换 Codex CLI 使用的自定义 API。
 
 仓库里的 `profiles.conf` 是脱敏模板，不包含原配置中的 URL、API 密钥或模型目录地址。使用前请在本机复制一份私有配置并填写自己的服务信息，避免把密钥写回 Git 工作区。
 
@@ -18,6 +18,20 @@ pkg install python
 
 ## 安装文件
 
+推荐使用安装器。它会安装 `codex-api.sh`，复制公开模型目录，并在 Git 工作区外创建私有配置；已有模型目录和 API 配置会保留，不会覆盖：
+
+```sh
+cd "$HOME/termux/codex-api"
+bash install-codex-api.sh --check
+bash install-codex-api.sh
+```
+
+安装器将文件放到 `$PREFIX/bin/codex-api.sh`、`$HOME/.codex/models.reasoning-high.json` 和 `$HOME/.config/codex-api/profiles.conf`。安装完成后仍然使用 `codex-api.sh`，不是安装器名称。可用 `bash install-codex-api.sh --help` 查看参数。
+
+如果只下载了安装器，必须同时保留同目录下的 `codex-api.sh`、`profiles.conf` 和 `models.reasoning-high.json`。
+
+也可以手动安装文件：
+
 从仓库目录执行以下命令，将模型目录放到默认 Codex 配置目录，并创建私有的配置文件：
 
 ```sh
@@ -34,19 +48,20 @@ chmod 600 "$HOME/.config/codex-api/profiles.conf"
 test -r "$HOME/.codex/models.reasoning-high.json" || printf '%s\n' '缺少 ~/.codex/models.reasoning-high.json，请保留本机 Codex 的模型目录。'
 ```
 
-如果仓库路径不同，请把上面命令中的目录替换为实际路径。配置切换脚本可以直接在仓库目录运行：
+如果仓库路径不同，请把上面命令中的目录替换为实际路径。安装器完成后，配置切换脚本可以直接运行：
 
 ```sh
-export CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf"
-bash ./codex-api.sh --help
+codex-api.sh --help
 ```
 
 也可以将脚本复制到 `$PREFIX/bin`，但必须保留 `CODEX_API_PROFILES` 指向私有配置：
 
 ```sh
-install -m 755 codex-api.sh "$PREFIX/bin/codex-api"
-CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" codex-api --help
+install -m 755 codex-api.sh "$PREFIX/bin/codex-api.sh"
+CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" codex-api.sh --help
 ```
+
+如果私有配置不在默认目录，可设置 `CODEX_API_PROFILES`，或设置 `CODEX_API_PROFILES_HOME` 指向包含 `profiles.conf` 的目录。
 
 ## 添加 API 配置
 
@@ -88,21 +103,21 @@ experimental_bearer_token = ""
 
 ## 命令
 
-以下命令在 `codex-api` 脚本所在目录执行；如果设置了 `CODEX_API_PROFILES`，会使用该路径的私有配置：
+以下命令使用安装后的 `codex-api.sh`；脚本默认读取 `$HOME/.config/codex-api/profiles.conf`：
 
 ```sh
 # 交互式选择
-CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" ./codex-api.sh
+codex-api.sh
 
 # 直接切换
-CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" ./codex-api.sh my-provider
+codex-api.sh my-provider
 
 # 查看已启用的配置和当前配置
-CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" ./codex-api.sh list
-CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" ./codex-api.sh status
+codex-api.sh list
+codex-api.sh status
 
 # 按配置文件顺序切换到下一个
-CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" ./codex-api.sh toggle
+codex-api.sh toggle
 ```
 
 切换后重新打开 Codex CLI 生效。运行 `list` 或 `status` 时脚本不会打印完整密钥，只显示脱敏后的信息。

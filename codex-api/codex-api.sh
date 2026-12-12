@@ -19,7 +19,16 @@ esac
 [ "$#" -le 1 ] || { echo '最多一个参数，见 codex-api.sh --help' >&2; exit 2; }
 
 script_dir=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-export CODEX_API_PROFILES="${CODEX_API_PROFILES:-$script_dir/profiles.conf}"
+if [ -z "${CODEX_API_PROFILES:-}" ]; then
+    profile_home=${CODEX_API_PROFILES_HOME:-$HOME/.config/codex-api}
+    if [ -f "$profile_home/profiles.conf" ]; then
+        export CODEX_API_PROFILES="$profile_home/profiles.conf"
+    else
+        export CODEX_API_PROFILES="$script_dir/profiles.conf"
+    fi
+else
+    export CODEX_API_PROFILES
+fi
 
 exec python3 - "${1:-}" <<'PY'
 import json
