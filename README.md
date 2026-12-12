@@ -11,26 +11,6 @@
 | [codex](codex/) | OpenAI Codex CLI 安装与更新脚本 | [安装、更新及常见问题](codex/readme.md) |
 | [xfce4-desktop](xfce4-desktop/) | XFCE 桌面、TigerVNC、Chromium 与中文输入法配置脚本 | [安装与桌面使用教程](xfce4-desktop/README.md) |
 
-## 使用方法
-
-进入对应目录，阅读使用说明，确认适用环境及所需依赖后，再下载或运行脚本。
-
-也可以先克隆仓库：
-
-```sh
-pkg install git
-cd "$HOME"
-git clone https://github.com/zsxwz/termux.git
-cd termux
-```
-
-例如，使用 Codex 安装脚本时，请按照 [Codex 使用说明](codex/readme.md) 安装依赖，再执行：
-
-```sh
-cd codex
-sh install-codex.sh
-```
-
 ## 运行环境
 
 脚本面向 Android 上的原生 Termux；具体支持的架构、版本及权限要求以各自说明为准。建议将仓库和脚本放在 Termux 私有目录（如 `$HOME`），避免共享存储的执行权限限制。
