@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [codex](codex/) | OpenAI Codex CLI 安装与更新脚本 | [安装、更新及常见问题](codex/readme.md) |
 | [xfce4-desktop](xfce4-desktop/) | XFCE 桌面、TigerVNC、Chromium 与中文输入法配置脚本 | [安装与桌面使用教程](xfce4-desktop/README.md) |
+| [ohmyzsh](ohmyzsh/) | Termux Zsh 美化与启动优化脚本 | [安装、定制与恢复](ohmyzsh/README.md) |
 
 ## 运行环境
 
