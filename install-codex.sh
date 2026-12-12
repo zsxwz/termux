@@ -1,0 +1,206 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Install an upstream OpenAI Codex binary in native Termux.
+# Usage: ./install-codex.sh [latest|0.177.1]
+set -eu
+
+usage() {
+  cat <<'HELP'
+用法：./install-codex.sh [latest|版本号]
+
+默认安装 OpenAI GitHub Releases 的最新稳定版。
+例：./install-codex.sh
+    ./install-codex.sh 0.177.1
+
+下载官方完整 musl 发布包（含 code-mode-host、exec-server 及配套资源），
+校验 GitHub 提供的 SHA-256，备份并更新现有安装。
+启动脚本会设置 Termux CA 证书路径；不修改登录信息、config.toml 或 shell 配置。
+需要：curl python tar sha256sum mktemp install timeout（缺少时用 pkg 安装）。
+HELP
+}
+fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
+case "${1:-latest}" in -h|--help) usage; exit 0 ;; esac
+[ "$#" -le 1 ] || { usage >&2; exit 1; }
+
+codex_prefix=${PREFIX:-/data/data/com.termux/files/usr}
+[ "$codex_prefix" = /data/data/com.termux/files/usr ] || fail '请在原生 Termux 中运行。'
+[ -x "$codex_prefix/bin/sh" ] || fail '未找到 Termux shell。'
+case "$(uname -m)" in
+  aarch64|arm64) codex_arch=aarch64 ;;
+  x86_64|amd64) codex_arch=x86_64 ;;
+  *) fail '当前架构没有此脚本支持的官方二进制。' ;;
+esac
+for codex_tool in curl python tar sha256sum mktemp install timeout; do
+  command -v "$codex_tool" >/dev/null 2>&1 || fail "缺少 $codex_tool；请运行 pkg install curl python tar coreutils"
+done
+codex_ca="$codex_prefix/etc/tls/cert.pem"
+[ -r "$codex_ca" ] || fail '缺少 CA 证书；请运行 pkg install ca-certificates'
+
+codex_requested=${1:-latest}
+case "$codex_requested" in
+  latest) codex_release_api=https://api.github.com/repos/openai/codex/releases/latest ;;
+  *)
+    codex_version=${codex_requested#rust-v}
+    codex_version=${codex_version#v}
+    printf '%s\n' "$codex_version" | python -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?",sys.stdin.read().strip()) else 1)' || fail '版本号格式无效。'
+    codex_release_api="https://api.github.com/repos/openai/codex/releases/tags/rust-v$codex_version"
+    ;;
+esac
+
+umask 077
+codex_stage=$(mktemp -d "$HOME/.codex-install.XXXXXXXX")
+codex_binary_tmp=
+codex_launcher_tmp=
+cleanup() {
+  [ -z "$codex_binary_tmp" ] || rm -f -- "$codex_binary_tmp"
+  [ -z "$codex_launcher_tmp" ] || rm -f -- "$codex_launcher_tmp"
+  rm -rf -- "$codex_stage"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+cd "$codex_stage"
+
+printf '查询 OpenAI 官方发布版本……\n'
+curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 "$codex_release_api" -o "$codex_stage/release.json"
+python - "$codex_stage/release.json" "$codex_arch" > "$codex_stage/asset.txt" <<'PY'
+import json,re,sys
+with open(sys.argv[1]) as f:
+    release=json.load(f)
+tag=release.get('tag_name','')
+if not re.fullmatch(r'rust-v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?',tag):
+    sys.exit('官方发布标签格式异常。')
+name=f'codex-package-{sys.argv[2]}-unknown-linux-musl.tar.gz'
+asset=next((a for a in release.get('assets',[]) if a['name']==name),None)
+if asset is None:
+    sys.exit('此版本缺少对应架构的官方完整发布包。')
+url=asset.get('browser_download_url','')
+if url != f'https://github.com/openai/codex/releases/download/{tag}/{name}':
+    sys.exit('下载地址不是预期的 OpenAI 官方地址。')
+digest=asset.get('digest','')
+if not re.fullmatch(r'sha256:[0-9a-f]{64}',digest):
+    sys.exit('官方未提供 SHA-256；为避免未校验安装，已停止。')
+print(tag.removeprefix('rust-v'))
+print(name)
+print(url)
+print(digest.removeprefix('sha256:'))
+PY
+{
+  IFS= read -r codex_version
+  IFS= read -r codex_asset
+  IFS= read -r codex_url
+  IFS= read -r codex_sha256
+} < "$codex_stage/asset.txt"
+printf '下载 Codex %s（%s）……\n' "$codex_version" "$codex_arch"
+curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 300 --retry 2 "$codex_url" -o "$codex_stage/codex.tar.gz"
+printf '%s  %s\n' "$codex_sha256" "$codex_stage/codex.tar.gz" | sha256sum -c -
+# Validate the complete package and preserve the upstream directory layout.
+python - "$codex_stage/codex.tar.gz" "$codex_stage/package" "$codex_version" "$codex_arch" <<'PY'
+import json,sys,tarfile
+from pathlib import Path, PurePosixPath
+archive,destination,version,arch=sys.argv[1:]
+with tarfile.open(archive) as t:
+    for member in t.getmembers():
+        path=PurePosixPath(member.name)
+        if path.is_absolute() or '..' in path.parts or not (member.isfile() or member.isdir()):
+            sys.exit('发布包包含不支持的文件或路径，停止安装。')
+    t.extractall(destination, filter='data')
+root=Path(destination)
+with (root/'codex-package.json').open() as f: manifest=json.load(f)
+if manifest.get('version')!=version or manifest.get('target')!=f'{arch}-unknown-linux-musl':
+    sys.exit('发布包版本或架构不匹配。')
+for name in ('codex','codex-code-mode-host','codex-exec-server'):
+    binary=root/'bin'/name
+    if not binary.is_file(): sys.exit(f'发布包缺少 {name}。')
+    binary.chmod(0o755)
+PY
+mkdir "$codex_stage/check-home"
+codex_actual=$(CODEX_HOME="$codex_stage/check-home" timeout 15 "$codex_stage/package/bin/codex" --version)
+[ "$codex_actual" = "codex-cli $codex_version" ] || fail "二进制版本异常：$codex_actual"
+CODEX_HOME="$codex_stage/check-home" timeout 15 "$codex_stage/package/bin/codex-code-mode-host" --help >/dev/null
+CODEX_HOME="$codex_stage/check-home" timeout 15 "$codex_stage/package/bin/codex-exec-server" --help >/dev/null
+
+codex_real_dir="$codex_prefix/libexec/codex-official"
+mkdir -p "$codex_real_dir"
+for codex_target in "$codex_prefix/bin/codex" "$codex_real_dir/codex" "$codex_real_dir/current" "$codex_real_dir/codex-code-mode-host" "$codex_real_dir/codex-exec-server" "$codex_prefix/bin/codex-code-mode-host" "$codex_prefix/bin/codex-exec-server"; do
+  if [ -d "$codex_target" ] && [ ! -L "$codex_target" ]; then
+    fail "目标是目录，停止安装：$codex_target"
+  fi
+done
+codex_launcher_tmp=$(mktemp "$codex_prefix/bin/.codex.XXXXXXXX")
+cat > "$codex_launcher_tmp" <<'LAUNCHER'
+#!/data/data/com.termux/files/usr/bin/sh
+# Use Termux's CA bundle while preserving explicit user overrides.
+: "${SSL_CERT_FILE:=/data/data/com.termux/files/usr/etc/tls/cert.pem}"
+: "${CODEX_CA_CERTIFICATE:=$SSL_CERT_FILE}"
+export SSL_CERT_FILE CODEX_CA_CERTIFICATE
+exec /data/data/com.termux/files/usr/libexec/codex-official/current/bin/codex "$@"
+LAUNCHER
+chmod 755 "$codex_launcher_tmp"
+
+codex_backup=$(mktemp -d "$codex_real_dir/backup.XXXXXXXX")
+for codex_old_name in codex codex-code-mode-host codex-exec-server; do
+  codex_old="$codex_prefix/bin/$codex_old_name"
+  if [ -e "$codex_old" ] || [ -L "$codex_old" ]; then
+    cp -pP -- "$codex_old" "$codex_backup/$codex_old_name"
+  fi
+done
+for codex_old_name in codex current codex-code-mode-host codex-exec-server; do
+  codex_old="$codex_real_dir/$codex_old_name"
+  if [ -e "$codex_old" ] || [ -L "$codex_old" ]; then
+    cp -pP -- "$codex_old" "$codex_backup/libexec-$codex_old_name"
+  fi
+done
+codex_release_dir=$(mktemp -d "$codex_real_dir/package-$codex_version.XXXXXXXX")
+mv -- "$codex_stage/package" "$codex_release_dir/package"
+# Atomic pointer switch keeps the main program and its helpers on one version.
+python - "$codex_real_dir" "$codex_release_dir/package" "$codex_prefix/bin" "$codex_launcher_tmp" <<'PY'
+import os,sys
+from pathlib import Path
+root,package,bindir,launcher=map(Path,sys.argv[1:])
+current=root/'current'
+old=os.readlink(current) if current.is_symlink() else None
+links={
+    current: str(package),
+    root/'codex': 'current/bin/codex',
+    root/'codex-code-mode-host': 'current/bin/codex-code-mode-host',
+    root/'codex-exec-server': 'current/bin/codex-exec-server',
+    Path(bindir)/'codex-code-mode-host': str(root/'current/bin/codex-code-mode-host'),
+    Path(bindir)/'codex-exec-server': str(root/'current/bin/codex-exec-server'),
+}
+try:
+    for target,source in links.items():
+        temp=target.with_name(target.name+f'.install-{os.getpid()}')
+        try:
+            temp.symlink_to(source)
+            os.replace(temp,target)
+        finally:
+            temp.unlink(missing_ok=True)
+    os.replace(launcher,Path(bindir)/'codex')
+except BaseException:
+    if old is not None:
+        temp=root/f'.current-rollback-{os.getpid()}'
+        temp.symlink_to(old)
+        os.replace(temp,current)
+    raise
+PY
+CODEX_HOME="$codex_stage/check-home" "$codex_prefix/bin/codex" --version
+printf '\n安装完成。\n启动命令：codex\n启动脚本：%s/bin/codex\n官方完整发布包：%s/current\n原安装备份：%s\n' "$codex_prefix" "$codex_real_dir" "$codex_backup"
+printf '\n使用空白配置测试网络（不读取现有登录信息）……\n'
+CODEX_HOME="$codex_stage/check-home" timeout 45 "$codex_prefix/bin/codex" doctor --network-only --json > "$codex_stage/network.json" 2> "$codex_stage/network.err" || true
+python - "$codex_stage/network.json" <<'PY'
+import json,sys
+try:
+    with open(sys.argv[1]) as f: report=json.load(f)
+    checks=report['checks']
+    http=checks['network.provider_reachability']
+    ws=checks['network.websocket_reachability']
+    print('HTTPS：'+('通过' if http['status']=='ok' else '未通过，请检查网络或证书。'))
+    error=ws.get('details',{}).get('handshake transport error','')
+    if ws['status']=='ok' or '401' in error:
+        print('WebSocket：可达（空白配置下未认证的 401 属正常现象）。')
+    else:
+        print('WebSocket：未通过，HTTPS 回退可能仍可用。')
+except (OSError, ValueError, KeyError, TypeError):
+    print('网络诊断未完成；二进制已安装，可稍后重试。')
+PY
+printf '\n现在可以运行 codex；首次使用按提示登录。\n'
