@@ -60,7 +60,20 @@ sh install-codex.sh --help
 - 主启动脚本位于 `$PREFIX/bin/codex`；完整发布包由 `$PREFIX/libexec/codex-official/current` 指向。
 - 原安装入口备份位于 `$PREFIX/libexec/codex-official/backup.*`；具体路径会在安装结束时显示。旧发布包也会保留。
 - 为 Codex 设置 Termux CA 证书路径，保留用户显式设置的证书环境变量，不修改已有登录信息、`config.toml` 或 shell 配置。
+- 安装全局 `AGENTS.md`，加入 Termux 环境说明和 root 使用约束；已有自定义内容会保留，修改前备份，重复安装不会重复追加。
 - 安装后使用临时空白配置检查 HTTPS 和 WebSocket 连通性；网络诊断失败不会撤销已完成的安装。
+
+## 全局 AGENTS.md
+
+默认写入 `~/.codex/AGENTS.md`；如果运行安装脚本时设置了 `CODEX_HOME`，则写入该目录的 `AGENTS.md`。后续启动 Codex 时应使用相同的配置目录，新会话会读取全局规则。
+
+规则包含原生 Termux 的路径、二进制兼容性、共享存储与 Android 权限限制，并要求在使用 `su` 等提权方式前说明命令、目的和必要性，获得用户明确授权。
+
+脚本内置的设备基线为 OnePlus PLC110、Android 17 / API 37、ARM64、Termux 0.119.0-beta.3（2026-12）。在其他设备上使用时，请按实际环境修改规则中的基线。
+
+规则放在 `<!-- BEGIN termux-codex global preferences -->` 与 `<!-- END termux-codex global preferences -->` 标记之间。再次安装只更新该区块，区块外的个人规则会保留；区块内的手动修改会被脚本内置内容替换。内容未变化时不重复写入或备份。
+
+已有文件发生变化前，会完整备份到同一目录的 `AGENTS.md.backup.*`，实际路径会在安装时显示。若目标是符号链接、非普通文件，或管理标记损坏，则停止写入并提示手动处理；此时 Codex 二进制已安装。
 
 ## 常见问题
 

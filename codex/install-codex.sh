@@ -13,6 +13,8 @@ usage() {
 
 下载官方完整 musl 发布包（含 code-mode-host、exec-server 及配套资源），
 校验 GitHub 提供的 SHA-256，备份并更新现有安装。
+安装全局 Termux 环境与 root 使用规则到 ${CODEX_HOME:-$HOME/.codex}/AGENTS.md，
+保留已有自定义内容，修改前备份；重复安装不会重复追加。
 启动脚本会设置 Termux CA 证书路径；不修改登录信息、config.toml 或 shell 配置。
 需要：curl python tar sha256sum mktemp install timeout（缺少时用 pkg 安装）。
 HELP
@@ -184,6 +186,65 @@ except BaseException:
     raise
 PY
 CODEX_HOME="$codex_stage/check-home" "$codex_prefix/bin/codex" --version
+cat > "$codex_stage/termux-agents.md" <<'AGENTS'
+# 全局环境与用户偏好
+
+## Android / Termux 环境
+
+- 本机是 Android 上的原生 Termux，不是常规 GNU/Linux 发行版。不要照搬桌面或服务器 Linux 的路径、二进制、服务管理及权限假设。
+- 2026-12 检测基线：OnePlus PLC110，Android 17 / API 37，aarch64 / arm64-v8a，Termux 0.119.0-beta.3；版本可能随升级变化，必要时重新验证。
+- HOME 为 `/data/data/com.termux/files/home`，PREFIX 为 `/data/data/com.termux/files/usr`。优先使用 `$HOME`、`$PREFIX` 和 `$TMPDIR`，不要假定 `/usr`、`/usr/bin` 或标准 Linux 临时目录可用。`/bin` 指向 Android 的 `/system/bin`。
+- 原生工具使用 Android/Bionic 和 `/system/bin/linker64`。优先选择 Termux 或 Android ARM64 软件包，不能假定普通 GNU/Linux/glibc 二进制可以直接运行；glibc、proot 等兼容环境需先核实。
+- `/sdcard` / 共享存储挂载带 `noexec`；代码、可执行程序、虚拟环境及需要 Unix 文件语义的项目优先放在 Termux 私有目录。
+- 普通命令以 Termux 应用 UID 运行，受 Android 应用沙箱、SELinux Enforcing 和 seccomp 限制。已观察到普通权限读取 `/proc/version` 被拒绝；权限拒绝并不代表工具损坏。
+- 不要假定 systemd、systemctl、Docker 或常规 Linux 容器环境存在；按任务检查实际能力。长期后台任务也需考虑 Android 的电池与进程管理。
+
+## Root 使用约束
+
+- 用户明确要求：不要随意执行 `su -c`。默认始终使用普通 Termux 权限，不为方便或遇到权限拒绝就自动提权。
+- 使用 `su`、`su -c`、`tsu` 或其他等效提权方式前，应说明具体命令、目的及必要性并征得用户明确同意；若用户已明确授权当前操作所需的具体提权范围，可在该范围内继续，无须重复询问。设备已 root 或曾做过 root 检测，不构成后续操作的提权授权。
+- 不得通过提权绕过拒绝，也不要擅自关闭 SELinux、调整系统安全设置、重挂载系统分区或修改 root 配置。
+AGENTS
+python - "$codex_stage/termux-agents.md" "${CODEX_HOME:-$HOME/.codex}" <<'PY'
+import os,sys,tempfile
+from pathlib import Path
+
+template,home=map(Path,sys.argv[1:])
+home.mkdir(parents=True,exist_ok=True)
+target=home/'AGENTS.md'
+if target.is_symlink() or (target.exists() and not target.is_file()):
+    sys.exit('全局 AGENTS.md 是符号链接或非普通文件，请手动处理；Codex 二进制已安装。')
+begin=b'<!-- BEGIN termux-codex global preferences -->\n'
+end=b'<!-- END termux-codex global preferences -->\n'
+block=begin+template.read_bytes()+end
+existed=target.exists()
+old=target.read_bytes() if existed else b''
+if begin in old or end in old:
+    if old.count(begin)!=1 or old.count(end)!=1 or old.index(begin)>old.index(end):
+        sys.exit('全局 AGENTS.md 的脚本管理标记不完整，未改写；Codex 二进制已安装。')
+    start=old.index(begin)
+    stop=old.index(end)+len(end)
+    updated=old[:start]+block+old[stop:]
+else:
+    separator=(b'\n' if old.endswith(b'\n') else b'\n\n') if old else b''
+    updated=old+separator+block
+if updated==old:
+    print(f'全局规则已是最新：{target}')
+else:
+    if existed:
+        fd,backup=tempfile.mkstemp(prefix='AGENTS.md.backup.',dir=home)
+        with os.fdopen(fd,'wb') as f:
+            f.write(old)
+        print(f'全局规则原文件备份：{backup}')
+    fd,temporary=tempfile.mkstemp(prefix='.AGENTS.md.install.',dir=home)
+    try:
+        with os.fdopen(fd,'wb') as f:
+            f.write(updated)
+        os.replace(temporary,target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    print(f'全局规则已安装：{target}')
+PY
 printf '\n安装完成。\n启动命令：codex\n启动脚本：%s/bin/codex\n官方完整发布包：%s/current\n原安装备份：%s\n' "$codex_prefix" "$codex_real_dir" "$codex_backup"
 printf '\n使用空白配置测试网络（不读取现有登录信息）……\n'
 CODEX_HOME="$codex_stage/check-home" timeout 45 "$codex_prefix/bin/codex" doctor --network-only --json > "$codex_stage/network.json" 2> "$codex_stage/network.err" || true
