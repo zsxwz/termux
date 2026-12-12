@@ -1,6 +1,6 @@
 # Codex API 配置切换
 
-本目录提供 `codex-api.sh` 和 `profiles.conf` 模板，用于在原生 Termux 中切换 Codex CLI 使用的自定义 API。默认配置引用本机已有的 `~/.codex/models.reasoning-high.json`；该模型目录不随仓库分发。
+本目录提供 `codex-api.sh`、`profiles.conf` 模板和脱敏的 `models.reasoning-high.json`，用于在原生 Termux 中切换 Codex CLI 使用的自定义 API。
 
 仓库里的 `profiles.conf` 是脱敏模板，不包含原配置中的 URL、API 密钥或模型目录地址。使用前请在本机复制一份私有配置并填写自己的服务信息，避免把密钥写回 Git 工作区。
 
@@ -23,6 +23,7 @@ pkg install python
 ```sh
 cd "$HOME/termux/codex-api"
 mkdir -p "$HOME/.codex" "$HOME/.config/codex-api"
+cp -p models.reasoning-high.json "$HOME/.codex/models.reasoning-high.json"
 cp -p profiles.conf "$HOME/.config/codex-api/profiles.conf"
 chmod 600 "$HOME/.config/codex-api/profiles.conf"
 ```
@@ -108,7 +109,9 @@ CODEX_API_PROFILES="$HOME/.config/codex-api/profiles.conf" ./codex-api.sh toggle
 
 ## 模型目录
 
-默认配置引用 `$HOME/.codex/models.reasoning-high.json`。该文件应由本机 Codex 环境管理，不要把 API 密钥或账号信息写入模型目录，也不要将本机模型目录复制回 Git 工作区。
+仓库提供的 `models.reasoning-high.json` 是可公开分发的最小模型目录，当前包含 `gpt-6.1-sol` 及 `high` 推理级别，不含运行时指令、账号信息或 API 密钥。复制到 `$HOME/.codex/models.reasoning-high.json` 后，Codex 的 `/model` 才能识别该模型。
+
+如需增加其他模型，请只添加你确认公开且由 API 服务实际支持的模型元数据；不要从本机私有运行时文件直接复制内容。
 
 ## 安全与恢复
 
