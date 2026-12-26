@@ -1,15 +1,18 @@
 #!/data/data/com.termux/files/usr/bin/sh
 # Install an upstream OpenAI Codex binary in native Termux.
-# Usage: ./install-codex.sh [latest|0.177.1]
+# Usage: ./install-codex.sh [latest|0.177.1|--clean]
 set -eu
 
 usage() {
   cat <<'HELP'
-用法：./install-codex.sh [latest|版本号]
+用法：./install-codex.sh [latest|版本号|--clean]
 
 默认安装 OpenAI GitHub Releases 的最新稳定版。
 例：./install-codex.sh
     ./install-codex.sh 0.177.1
+
+--clean  离线清理旧版本缓存，保留 current 指向的发布包。
+         指向已清理版本的备份链接将失效。
 
 下载官方完整 musl 发布包（含 code-mode-host、exec-server 及配套资源），
 校验 GitHub 提供的 SHA-256，备份并更新现有安装。
@@ -26,12 +29,74 @@ case "${1:-latest}" in -h|--help) usage; exit 0 ;; esac
 codex_prefix=${PREFIX:-/data/data/com.termux/files/usr}
 [ "$codex_prefix" = /data/data/com.termux/files/usr ] || fail '请在原生 Termux 中运行。'
 [ -x "$codex_prefix/bin/sh" ] || fail '未找到 Termux shell。'
+command -v python >/dev/null 2>&1 || fail '缺少 python；请运行 pkg install python'
+codex_real_dir="$codex_prefix/libexec/codex-official"
+
+lock_install_dir() {
+  # Keep the directory locked across subprocesses until the shell closes fd 9.
+  exec 9< "$codex_real_dir"
+  python -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
+}
+
+if [ "${1:-}" = --clean ]; then
+  [ ! -L "$codex_real_dir" ] || fail '安装目录是符号链接，已停止清理。'
+  if [ ! -e "$codex_real_dir" ]; then
+    printf '没有可清理的旧版本缓存。\n'
+    exit 0
+  fi
+  [ -d "$codex_real_dir" ] || fail '安装目录异常，已停止清理。'
+  lock_install_dir
+  python - "$codex_real_dir" <<'PY'
+import json, re, shutil, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+release_name = re.compile(r'package-([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)\.[A-Za-z0-9]{8}')
+
+def is_release(directory):
+    match = release_name.fullmatch(directory.name)
+    if not match or directory.is_symlink() or not directory.is_dir():
+        return False
+    package = directory / 'package'
+    manifest = package / 'codex-package.json'
+    if package.is_symlink() or manifest.is_symlink() or not manifest.is_file():
+        return False
+    try:
+        metadata = json.loads(manifest.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(metadata, dict) and metadata.get('version') == match[1]
+
+current = root / 'current'
+if not current.is_symlink():
+    sys.exit('错误：找不到 current 链接，已停止清理。')
+active = root / current.readlink()
+if active.parent.parent != root or active.name != 'package' or not is_release(active.parent):
+    sys.exit('错误：无法确认当前发布包，已停止清理。')
+
+removed = 0
+for directory in root.iterdir():
+    if directory == active.parent or not is_release(directory):
+        continue
+    try:
+        # The installer puts only package/ in each release directory.
+        if list(directory.iterdir()) != [directory / 'package']:
+            continue
+        shutil.rmtree(directory)
+    except OSError as error:
+        sys.exit(f'错误：已清理 {removed} 个旧版本缓存，清理 {directory.name} 失败：{error.strerror}')
+    removed += 1
+print(f'已清理 {removed} 个旧版本缓存。')
+PY
+  exit 0
+fi
+
 case "$(uname -m)" in
   aarch64|arm64) codex_arch=aarch64 ;;
   x86_64|amd64) codex_arch=x86_64 ;;
   *) fail '当前架构没有此脚本支持的官方二进制。' ;;
 esac
-for codex_tool in curl python tar sha256sum mktemp install timeout; do
+for codex_tool in curl tar sha256sum mktemp install timeout; do
   command -v "$codex_tool" >/dev/null 2>&1 || fail "缺少 $codex_tool；请运行 pkg install curl python tar coreutils"
 done
 codex_ca="$codex_prefix/etc/tls/cert.pem"
@@ -121,8 +186,8 @@ codex_actual=$(CODEX_HOME="$codex_stage/check-home" timeout 15 "$codex_stage/pac
 CODEX_HOME="$codex_stage/check-home" timeout 15 "$codex_stage/package/bin/codex-code-mode-host" --help >/dev/null
 CODEX_HOME="$codex_stage/check-home" timeout 15 "$codex_stage/package/bin/codex-exec-server" --help >/dev/null
 
-codex_real_dir="$codex_prefix/libexec/codex-official"
 mkdir -p "$codex_real_dir"
+lock_install_dir
 for codex_target in "$codex_prefix/bin/codex" "$codex_real_dir/codex" "$codex_real_dir/current" "$codex_real_dir/codex-code-mode-host" "$codex_real_dir/codex-exec-server" "$codex_prefix/bin/codex-code-mode-host" "$codex_prefix/bin/codex-exec-server"; do
   if [ -d "$codex_target" ] && [ ! -L "$codex_target" ]; then
     fail "目标是目录，停止安装：$codex_target"
@@ -186,6 +251,7 @@ except BaseException:
     raise
 PY
 CODEX_HOME="$codex_stage/check-home" "$codex_prefix/bin/codex" --version
+exec 9<&-
 cat > "$codex_stage/termux-agents.md" <<'AGENTS'
 # 全局环境与用户偏好
 

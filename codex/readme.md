@@ -53,12 +53,26 @@ sh install-codex.sh --help
 
 指定的版本必须提供当前架构的完整发布包及 GitHub SHA-256 校验值，否则脚本会停止安装。
 
+## 清理旧版本缓存
+
+安装和更新会保留旧发布包。确认当前版本可用后，可在脚本所在目录执行以下命令释放空间。
+
+```sh
+sh install-codex.sh --clean
+```
+
+清理可离线执行。脚本保留 `$PREFIX/libexec/codex-official/current` 指向的发布包，清理其他版本和同版本的重复副本。无法确认当前发布包时，脚本会停止清理。
+
+脚本只清理目录名与包清单版本匹配的 `package-<版本号>.<随机后缀>` 目录。如果目录中除了 `package/` 还有其他内容，脚本会跳过该目录。
+
+入口备份 `backup.*` 会保留，其中指向已删除发布包的链接会失效。需要恢复旧版本时，按版本号重新安装。
+
 ## 安装行为
 
 - 下载官方完整 musl 发布包，包含 `codex`、`codex-code-mode-host`、`codex-exec-server` 及配套资源，并校验 SHA-256。
 - 检查发布包版本、架构和程序能否启动，随后备份已有入口并切换到新版本。
 - 主启动脚本位于 `$PREFIX/bin/codex`；完整发布包由 `$PREFIX/libexec/codex-official/current` 指向。
-- 原安装入口备份位于 `$PREFIX/libexec/codex-official/backup.*`；具体路径会在安装结束时显示。旧发布包也会保留。
+- 原安装入口备份位于 `$PREFIX/libexec/codex-official/backup.*`；具体路径会在安装结束时显示。
 - 为 Codex 设置 Termux CA 证书路径，保留用户显式设置的证书环境变量，不修改已有登录信息、`config.toml` 或 shell 配置。
 - 安装全局 `AGENTS.md`，加入 Termux 环境说明和 root 使用约束；已有自定义内容会保留，修改前备份，重复安装不会重复追加。
 - 安装后使用临时空白配置检查 HTTPS 和 WebSocket 连通性；网络诊断失败不会撤销已完成的安装。
