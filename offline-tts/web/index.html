@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f6f1">
+  <title>听岚 · 离线语音合成</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <h1>听岚<img src="/icon.png" width="28" height="28" alt=""></h1>
+        <p>离线语音合成</p>
+      </div>
+      <div class="service">
+        <span id="connection" role="status">连接中</span>
+        <button id="help" title="使用说明" aria-label="使用说明"><i data-icon="help"></i></button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="card editor">
+        <div class="heading">
+          <h2><i data-icon="pen"></i><label for="text">朗读文本</label></h2>
+          <div class="tools">
+            <button id="example"><i data-icon="repeat"></i>换个示例</button>
+            <span class="divider"></span>
+            <button id="clear"><i data-icon="trash"></i><span>清空</span></button>
+          </div>
+        </div>
+        <textarea id="text" spellcheck="false" placeholder="在这里输入或粘贴想朗读的文字…"></textarea>
+        <div class="editor-foot">
+          <button id="import"><i data-icon="file"></i>导入 TXT</button>
+          <input hidden type="file" id="file" accept=".txt,text/plain">
+          <span id="count"><b>0</b> / 20,000 字</span>
+        </div>
+      </section>
+
+      <section class="card settings">
+        <div class="heading">
+          <h2><i data-icon="controls"></i>声音设置</h2>
+          <button id="reset"><i data-icon="reset"></i>重置</button>
+        </div>
+        <div id="groups" role="group" aria-label="音色分类">
+          <button aria-pressed="true">中文女声</button>
+          <button aria-pressed="false">中文男声</button>
+          <button aria-pressed="false">英文</button>
+        </div>
+        <div class="voice-line">
+          <div class="voice">
+            <span id="portrait"></span>
+            <select id="speaker" aria-label="选择音色"></select>
+            <i data-icon="down"></i>
+          </div>
+          <button id="preview"><i data-icon="listen"></i><span>试听</span></button>
+        </div>
+        <div class="rate">
+          <div><label for="speed">语速</label><output for="speed" id="value">1.0×</output></div>
+          <input type="range" id="speed" min="0.5" max="2" step="0.1" value="1">
+          <div class="scale"><span>0.5×</span><span>2.0×</span></div>
+        </div>
+        <button class="primary" id="make"><i data-icon="wave"></i><span>合成语音</span></button>
+        <div id="progress" hidden aria-live="polite">
+          <progress value="0"></progress><span></span>
+        </div>
+      </section>
+    </div>
+    <p id="notice" role="alert" hidden></p>
+
+    <section class="card player" aria-label="音频播放器">
+      <button id="play" disabled aria-label="播放"><i data-icon="play"></i></button>
+      <div class="timeline">
+        <div class="track-head">
+          <strong id="title" role="status">等待合成</strong>
+          <span><span id="position">00:00</span> / <span id="duration">00:00</span></span>
+        </div>
+        <div class="track">
+          <canvas id="peaks" aria-hidden="true"></canvas>
+          <input type="range" aria-label="音频进度" min="0" step="0.01" value="0" id="seek" disabled>
+        </div>
+      </div>
+      <div class="downloads" aria-label="下载音频">
+        <a id="wav" aria-disabled="true" download aria-label="下载 WAV"><i data-icon="download"></i>WAV</a>
+        <a id="mp3" aria-disabled="true" download aria-label="下载 MP3"><i data-icon="download"></i>MP3</a>
+      </div>
+      <audio id="audio" preload="metadata"></audio>
+      <audio id="audition" preload="none"></audio>
+    </section>
+    <footer><i data-icon="shield"></i>文本仅在本机处理<span>·</span>Kokoro 1.1</footer>
+  </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="heading">
+      <h2 id="guide-title">使用说明</h2>
+      <form method="dialog"><button title="关闭" aria-label="关闭"><i data-icon="close"></i></button></form>
+    </div>
+    <p>输入文字或导入 TXT 文件。每次最多 20,000 字，长文会自动分段，合成期间请让 Termux 保持运行。</p>
+    <p>选择音色后点「试听」可听一小段示例。点「合成语音」生成完整音频，拖动波形调整播放位置。</p>
+    <p>点 WAV 保存原始音频，或点 MP3 保存较小的文件。服务临时保留最近 5 次网页合成，重启后清空。</p>
+    <h3>本机接口</h3>
+    <code>POST /api/tts</code>
+    <pre>{"text":"你好","sid":3,"speed":1,"format":"wav"}</pre>
+    <p>发送 JSON，直接返回音频。女声编号 3–57，男声 58–102，英文 0–2。语速支持 0.5–2.0，格式支持 wav 和 mp3。</p>
+  </dialog>
+</body>
+</html>

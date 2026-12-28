@@ -1,0 +1,61 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -eu
+cd -- "$(dirname -- "$0")"
+umask 077
+export TTS_PORT=${TTS_PORT:-8765}
+if ! [[ $TTS_PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( TTS_PORT > 65535 )); then
+    echo 'TTS_PORT 应为 1 到 65535 的整数。' >&2
+    exit 2
+fi
+url=http://127.0.0.1:$TTS_PORT
+state=runtime/server
+if [[ $TTS_PORT != 8765 ]]; then
+    state+="-$TTS_PORT"
+fi
+
+running() {
+    [ -s "$state.pid" ] || return 1
+    pid=$(cat "$state.pid")
+    [[ "$pid" =~ ^[1-9][0-9]+$ ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    curl --noproxy '*' -fs --max-time 2 "$url/api/health" | grep -q "\"pid\": $pid}"
+}
+case "${1:-start}" in
+    start)
+        if ! running; then
+            if [ ! -x runtime/synth ]; then
+                bash setup.sh
+            fi
+            nohup setsid python -B server.py </dev/null >"$state.log" 2>&1 &
+            pid=$!
+            for attempt in {1..60}; do
+                if ! kill -0 "$pid" 2>/dev/null; then
+                    cat "$state.log" >&2
+                    exit 1
+                fi
+                if curl --noproxy '*' -fs --max-time 1 "$url/api/health" | grep -q "\"pid\": $pid}"; then
+                    printf '%s\n' "$pid" >"$state.pid"
+                    break
+                fi
+                sleep 0.25
+            done
+            if ! running; then
+                kill "$pid" 2>/dev/null || true
+                echo "启动失败，请查看 $state.log" >&2
+                exit 1
+            fi
+        fi
+        echo "听岚  $url"
+        ;;
+    stop)
+        if running; then
+            kill "$pid"
+            rm -f "$state.pid"
+        fi
+        echo "听岚已停止"
+        ;;
+    status)
+        if running; then echo "听岚  $url"; else echo "服务未运行"; exit 1; fi
+        ;;
+    *) echo '用法：./tts [start|stop|status]' >&2; exit 2 ;;
+esac
