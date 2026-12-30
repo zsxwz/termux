@@ -1,0 +1,142 @@
+#!/data/data/com.termux/files/usr/bin/node
+const { readFileSync, statSync } = require('node:fs');
+const { join, resolve } = require('node:path');
+const { spawn } = require('node:child_process');
+const { parseArgs } = require('node:util');
+const { language, installed, list, download } = require('./packs');
+const { TinyASR, wordsText } = require('./engine');
+
+const usage = [
+  '用法：./asr [选项] [文件]',
+  '  --list                      查看语言代码、大小、安装状态',
+  '  --download en yue ja        下载共享模型和指定语言包，自动校验和解压',
+  '  -l, --lang en               指定识别语言，默认 zh（简体中文）',
+  '  --traditional               等同于 --lang zh-Hant',
+  '  --mic                       启动本机网页，支持麦克风听写和文件识别',
+  '  --stream 文件               按原速流式识别音频或视频文件',
+  '  --stream -                  读取标准输入，16 kHz 单声道 f32le 裸 PCM',
+  '  --json                      流式模式逐行输出原始 JSON 事件',
+  '  省略 --stream 和 --mic 时执行整段文件识别。'
+].join('\n');
+
+async function* audio(input, live) {
+  // Piped PCM is already in the model's format. FFmpeg decodes local media files only.
+  const decoder = input === '-' ? null : spawn('ffmpeg', [
+    '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file',
+    ...(live ? ['-re', '-readrate_initial_burst', '0'] : []),
+    '-i', resolve(input), '-map', '0:a:0', '-ac', '1', '-ar', '16000',
+    '-f', 'f32le', '-flush_packets', '1', 'pipe:1'
+  ], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const status = decoder && new Promise(done => {
+    decoder.once('error', () => done(-1));
+    decoder.once('close', done);
+  });
+  let stopped = false;
+  function stop() {
+    stopped = true;
+    if (decoder) decoder.kill();
+    else process.stdin.push(null);
+  }
+  if (live) process.once('SIGINT', stop);
+  try {
+    // A pipe read may end in the middle of a float32 sample.
+    let tail = Buffer.alloc(0);
+    for await (const chunk of decoder ? decoder.stdout : process.stdin) {
+      const data = tail.length ? Buffer.concat([tail, chunk]) : chunk;
+      const end = data.length - data.length % 4;
+      tail = data.subarray(end);
+      // Limit each live push to at most 100 ms, even for a fast producer.
+      const size = live ? 6400 : end;
+      for (let pos = 0; pos < end; pos += size) {
+        yield data.subarray(pos, Math.min(pos + size, end));
+      }
+    }
+    const code = await status;
+    if (stopped) return;
+    if (tail.length) throw new Error('PCM 流结束时有不完整的 float32 样本。');
+    if (code === -1) throw new Error('无法启动 FFmpeg。');
+    if (decoder && code !== 0) throw new Error('音频解码失败，请检查文件和音轨。');
+  } finally {
+    if (live) process.off('SIGINT', stop);
+    if (decoder && decoder.exitCode === null) decoder.kill();
+  }
+}
+
+async function recognize(input, lang, live, json) {
+  if (input !== '-' && !statSync(input, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('请检查文件路径和 Termux 的读取权限。');
+  }
+  const asset = name => readFileSync(join(__dirname, name));
+  const engine = new TinyASR(asset('tinyasr.wasm'), asset(lang.file),
+    asset('silero_vad.onnx'), live ? null : asset('tinypar.tpar'));
+
+  let text = '';
+  let committed = false;
+  const preview = live && !json && process.stderr.isTTY;
+  function showPartial(value) {
+    if (!preview) return;
+    const limit = Math.max(1, Math.floor((process.stderr.columns - 2) / 2));
+    const line = Array.from(value.replace(/\s+/g, ' ')).slice(-limit).join('');
+    process.stderr.write('\r\x1b[2K' + line);
+  }
+  function render(events) {
+    for (const event of events) {
+      if (json) {
+        console.log(JSON.stringify(event));
+      } else if (event.type === 'commit') {
+        if (live) {
+          showPartial('');
+          console.log(wordsText(event.words));
+          committed = true;
+        } else {
+          text += wordsText(event.words, Boolean(text));
+        }
+      } else if (event.type === 'partial' && preview) {
+        showPartial(wordsText([...event.open, ...event.tail]));
+      }
+    }
+  }
+  try {
+    engine.start(lang.code, live);
+    for await (const bytes of audio(input, live)) render(engine.push(bytes));
+    render(engine.finish());
+  } finally {
+    showPartial('');
+    engine.close();
+  }
+  if (text) console.log(text);
+  else if (!committed && !json) console.error('未检测到可识别的语音。');
+}
+
+async function main() {
+  const { values: opts, positionals } = parseArgs({ allowPositionals: true, options: {
+    help: { type: 'boolean', short: 'h' },
+    list: { type: 'boolean' },
+    download: { type: 'boolean' },
+    lang: { type: 'string', short: 'l' },
+    traditional: { type: 'boolean' },
+    mic: { type: 'boolean' },
+    stream: { type: 'boolean' },
+    json: { type: 'boolean' }
+  } });
+  if (opts.help) return console.log(usage);
+  if ([opts.mic, opts.stream, opts.list, opts.download].filter(Boolean).length > 1 ||
+      (opts.json && !opts.stream) || (opts.traditional && opts.lang) ||
+      ((opts.download || opts.list) && (opts.traditional || opts.lang))) {
+    throw new Error(usage);
+  }
+  if (opts.download) return download(positionals);
+  if (positionals.length !== (opts.list || opts.mic ? 0 : 1)) throw new Error(usage);
+  if (opts.list) return list();
+  const lang = language(opts.traditional ? 'zh-Hant' : opts.lang ?? 'zh');
+  if (opts.mic) return require('./server')(lang);
+  if (!installed(lang.path, opts.stream)) throw new Error('请先运行 ./asr --download ' + lang.code);
+  const input = positionals[0];
+  if (input === '-' && !opts.stream) throw new Error(usage);
+  await recognize(input, lang, Boolean(opts.stream), opts.json);
+}
+
+main().catch(error => {
+  console.error(error.code?.startsWith('ERR_PARSE_ARGS') ? usage : error.code || error.message);
+  process.exitCode = 1;
+});

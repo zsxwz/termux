@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyASR · 语音识别</title>
+<style>
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body {
+    margin: 0; color: #172e2b; background: #f1f6f4;
+    font: 16px/1.55 Inter, system-ui, sans-serif;
+  }
+  main { width: min(100%, 740px); margin: auto; padding: clamp(16px, 4vh, 40px) 20px 22px }
+  header, .row, .actions, h1 { display: flex; align-items: center; gap: 10px }
+  header, .row { justify-content: space-between }
+  h1 { font-size: 24px; letter-spacing: -.7px; margin: 0 }
+  .wave { display: flex; align-items: center; gap: 3px }
+  .wave i { width: 4px; height: 10px; border-radius: 3px; background: #00775d }
+  .wave i:nth-child(even) { height: 20px }
+  .wave i:nth-child(3) { height: 30px }
+  small, #status, #pack { color: #49635c; font-size: 14px }
+  section { margin-top: 16px; background: white; border: 1px solid #d7e3de; padding: 20px; border-radius: 18px }
+  h2, label { font-size: 16px; font-weight: 650; margin: 0 }
+  #pack::before { display: inline-block; content: ''; width: 8px; height: 8px;
+                  background: #bd791e; border-radius: 50%; margin-right: 6px }
+  #pack.installed::before { background: #008564 }
+  button, select, input { font: inherit; cursor: pointer }
+  button { background: transparent; color: #006854; font-weight: 600; border: none;
+           padding: 9px 14px; min-height: 44px; border-radius: 11px }
+  :disabled { opacity: .5; cursor: default }
+  :focus-visible, .picker:focus-within { outline: 3px solid #5eacff; outline-offset: 2px }
+  .fields { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap }
+  select, .picker { flex: 1 1 200px; min-width: 0; padding: 11px; color: inherit;
+                    background: white; border: 1px solid #bdcfc9; border-radius: 11px }
+  .soft { background: #e3f3ed }
+  #download, #recognize { flex: 1 0 auto }
+  .modes { display: flex; margin: 18px 0 12px; padding: 4px; background: #eff4f2; border-radius: 14px }
+  .modes button { flex: 1; color: #49635c }
+  .modes [aria-pressed=true] { background: white; color: #006854; box-shadow: 0 1px 4px #15393124 }
+  .primary { background: #006854; color: white; padding: 12px 22px }
+  #toggle { width: 100% }
+  #toggle[aria-pressed=true], #recognize.cancel { background: #ad3529 }
+  .picker { display: flex; align-items: center; gap: 12px; position: relative; color: #006854 }
+  .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
+  #filename { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+              color: #49635c; font-weight: 400; font-size: 14px }
+  #status { margin-top: 10px; text-align: center; overflow-wrap: anywhere }
+  #status.error { color: #ad3529 }
+  #result { padding-top: 12px }
+  #text { height: clamp(190px, 100dvh - 506px, 590px); overflow: auto; white-space: pre-wrap;
+          overflow-wrap: anywhere; font-size: 20px; line-height: 1.8;
+          padding-top: 14px; margin-top: 10px; border-top: 1px solid #e6ece9 }
+  #partial { color: #54817a }
+  #text:empty::before { content: attr(data-hint); color: #70847e; font-size: 16px }
+  @media (max-width: 520px) {
+    main { padding: 14px 12px 20px }
+    h1 { font-size: 21px }
+    small { font-size: 13px }
+    section { padding: 14px; margin-top: 12px }
+    .actions { gap: 0 }
+    #text { font-size: 18px; height: clamp(180px, 100dvh - 458px, 480px) }
+  }
+</style>
+<main>
+  <header>
+    <h1><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>TinyASR</h1>
+    <small>音频仅在本机处理</small>
+  </header>
+  <section aria-label="识别设置">
+    <div class="row">
+      <label for="language">识别语言</label>
+      <span id="pack" hidden></span>
+    </div>
+    <div class="fields">
+      <select id="language" aria-describedby="pack" disabled></select>
+      <button id="download" class="soft" hidden>下载语言包</button>
+    </div>
+    <div class="modes" role="group" aria-label="识别方式">
+      <button id="micMode" aria-pressed="true" disabled>麦克风听写</button>
+      <button id="fileMode" aria-pressed="false" disabled>文件识别</button>
+    </div>
+    <button id="toggle" class="primary" aria-pressed="false" disabled>开始听写</button>
+    <div class="fields" id="fileControls" hidden>
+      <label class="picker">选择文件
+        <span id="filename">未选择文件</span>
+        <input id="file" type="file" aria-label="选择本地音频或视频文件"
+               accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mp4">
+      </label>
+      <button id="recognize" class="primary" disabled>开始识别</button>
+    </div>
+    <div id="status" role="status">正在读取语言列表…</div>
+  </section>
+  <section id="result">
+    <div class="row">
+      <h2 id="heading">识别结果</h2>
+      <div class="actions">
+        <button id="clear" disabled>清空</button>
+        <button id="copy" class="soft" disabled>复制文本</button>
+      </div>
+    </div>
+    <div id="text" role="log" aria-labelledby="heading" data-hint="听写中的浅色文字会随识别更新"></div>
+  </section>
+</main>
+<script src="/mic.js"></script>
+</html>

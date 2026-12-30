@@ -1,0 +1,11 @@
+# Downloaded models and temporary archives
+*.tzf
+silero_vad.onnx
+tinypar.tpar
+*.gz
+.download-*/
+*.part
+*.tmp
+*.log
+.cache/
+node_modules/

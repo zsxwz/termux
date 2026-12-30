@@ -13,6 +13,7 @@
 | [ohmyzsh](ohmyzsh/) | Termux Zsh 美化与启动优化脚本 | [安装、定制与恢复](ohmyzsh/README.md) |
 | [codex-api](codex-api/) | Codex API 配置切换脚本与配置模板 | [配置与使用说明](codex-api/README.md) |
 | [offline-tts](offline-tts/) | 听岚 · 手机本地中英文语音合成，支持导出 WAV 和 MP3 | [安装模型与运行服务](offline-tts/readme.md) |
+| [tinyasr](tinyasr/) | TinyASR 本地语音识别，支持音视频转文字、流式识别与网页听写 | [安装、命令行与网页使用](tinyasr/readme.md) |
 
 ## 运行环境
 
